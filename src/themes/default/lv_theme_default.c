@@ -53,6 +53,9 @@ typedef struct {
     lv_style_t scrollbar_scrolled;
     lv_style_t card;
     lv_style_t btn;
+#if LV_USE_BUTTON
+    lv_style_t btn_pressed;
+#endif
 
     /*Utility*/
     lv_style_t bg_color_primary;
@@ -284,6 +287,16 @@ static void style_init(my_theme_t * theme)
     lv_style_set_pad_ver(&theme->styles.btn, PAD_SMALL);
     lv_style_set_pad_column(&theme->styles.btn, LV_DPX_CALC(theme->disp_dpi, 5));
     lv_style_set_pad_row(&theme->styles.btn, LV_DPX_CALC(theme->disp_dpi, 5));
+
+#if LV_USE_BUTTON
+    /*Bring the shadow in without changing the size or hit area of a pressed button.*/
+    style_init_reset(&theme->styles.btn_pressed);
+    if(!(theme->base.flags & MODE_DARK)) {
+        lv_style_set_shadow_offset_y(&theme->styles.btn_pressed, LV_DPX_CALC(theme->disp_dpi, 1));
+        lv_style_set_shadow_width(&theme->styles.btn_pressed, LV_DPX_CALC(theme->disp_dpi, 1));
+        lv_style_set_shadow_opa(&theme->styles.btn_pressed, LV_OPA_30);
+    }
+#endif
 
     style_init_reset(&theme->styles.pressed);
     lv_style_set_recolor(&theme->styles.pressed, lv_color_black());
@@ -717,6 +730,7 @@ static void theme_apply(lv_theme_t * th, lv_obj_t * obj)
         }
 #endif
         lv_obj_add_style(obj, &theme->styles.btn, 0);
+        if(!(theme->base.flags & MODE_DARK)) lv_obj_add_style(obj, &theme->styles.btn_pressed, LV_STATE_PRESSED);
         lv_obj_add_style(obj, &theme->styles.bg_color_primary, 0);
         lv_obj_add_style(obj, &theme->styles.transition_delayed, 0);
         lv_obj_add_style(obj, &theme->styles.pressed, LV_STATE_PRESSED);
