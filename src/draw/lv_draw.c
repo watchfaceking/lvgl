@@ -168,7 +168,8 @@ void lv_draw_dsc_submit(lv_draw_dsc_t * dsc, lv_draw_dsc_type_t type, lv_layer_t
 
     const lv_area_t * draw_coords = coords;
     if(dsc_coords) {
-        apply_coords_change(dsc, coords, dsc_coords);
+        /*Only the begin event can change the coordinates copied above.*/
+        if(send_events) apply_coords_change(dsc, coords, dsc_coords);
         draw_coords = dsc_coords;
     }
 
