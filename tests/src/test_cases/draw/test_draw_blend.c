@@ -167,4 +167,46 @@ void test_rgb565(void)
     canvas_draw("rgb565", LV_COLOR_FORMAT_RGB565);
 }
 
+void test_argb8888_to_xrgb8888_preserves_padding(void)
+{
+#if LV_USE_CANVAS && LV_USE_DRAW_SW && LV_DRAW_SW_SUPPORT_ARGB8888 && LV_DRAW_SW_SUPPORT_XRGB8888 && \
+    !LV_USE_DRAW_VG_LITE && !LV_USE_DRAW_NANOVG
+    /*A transparent block followed by mixed alpha values and a one pixel tail.*/
+    static lv_color32_t pixels[33];
+    static const lv_image_dsc_t image = {
+        .header = {
+            .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_ARGB8888,
+            .w = 33, .h = 1, .stride = sizeof(pixels)
+        },
+        .data = (const uint8_t *)pixels,
+        .data_size = sizeof(pixels)
+    };
+    pixels[16] = lv_color32_make(17, 45, 93, 253);
+    pixels[17] = lv_color32_make(200, 100, 50, 128);
+    pixels[32] = pixels[17];
+
+    static uint8_t buf[LV_TEST_WIDTH_TO_STRIDE(33, 4) + LV_DRAW_BUF_ALIGN];
+    lv_color32_t * dest = (lv_color32_t *)lv_draw_buf_align(buf, LV_COLOR_FORMAT_XRGB8888);
+    for(int i = 0; i < 33; i++) dest[i] = lv_color32_make(40, 80, 120, 0x5a);
+
+    lv_obj_t * canvas = lv_canvas_create(lv_screen_active());
+    lv_canvas_set_buffer(canvas, dest, 33, 1, LV_COLOR_FORMAT_XRGB8888);
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    lv_draw_image_dsc_t draw;
+    lv_draw_image_dsc_init(&draw);
+    draw.src = &image;
+    lv_area_t area = {0, 0, 32, 0};
+    lv_draw_image(&layer, &draw, &area);
+    lv_canvas_finish_layer(canvas, &layer);
+
+    TEST_ASSERT_EQUAL_UINT8(40, dest[15].red);
+    TEST_ASSERT_EQUAL_UINT8(17, dest[16].red);
+    TEST_ASSERT_EQUAL_UINT8(119, dest[17].red);
+    TEST_ASSERT_EQUAL_MEMORY(&dest[17], &dest[32], sizeof(lv_color32_t));
+    for(int i = 0; i < 33; i++) TEST_ASSERT_EQUAL_HEX8(0x5a, dest[i].alpha);
+    lv_obj_delete(canvas);
+#endif
+}
+
 #endif

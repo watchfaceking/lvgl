@@ -18,6 +18,13 @@
  *      DEFINES
  *********************/
 
+/*The packed loop benefits from automatic vectorization. Keep the scalar loop on MCUs.*/
+#if LV_DRAW_SW_SUPPORT_XRGB8888 && !LV_BIG_ENDIAN_SYSTEM && (defined(__SSE2__) || defined(__ARM_NEON))
+    #define LV_DRAW_SW_USE_PACKED_XRGB8888 1
+#else
+    #define LV_DRAW_SW_USE_PACKED_XRGB8888 0
+#endif
+
 /**********************
  *      TYPEDEFS
  **********************/
@@ -1028,6 +1035,54 @@ static void LV_ATTRIBUTE_FAST_MEM rgb888_image_blend(lv_draw_sw_blend_image_dsc_
 
 #if LV_DRAW_SW_SUPPORT_ARGB8888
 
+#if LV_DRAW_SW_USE_PACKED_XRGB8888
+
+static bool LV_ATTRIBUTE_FAST_MEM argb8888_to_xrgb8888(const lv_draw_sw_blend_image_dsc_t * dsc, uint32_t dest_px_size)
+{
+    if(dest_px_size != 4 || dsc->dest_w < 16) return false;
+    /*Both buffers must stay word aligned across rows.*/
+    if(((lv_uintptr_t)dsc->src_buf | (lv_uintptr_t)dsc->dest_buf | dsc->src_stride | dsc->dest_stride) & 3) return false;
+
+    const lv_draw_sw_word_t * src = dsc->src_buf;
+    lv_draw_sw_word_t * dest = dsc->dest_buf;
+    /*A scale of 256 preserves the source alpha exactly at full opacity.*/
+    uint32_t scale = dsc->opa >= LV_OPA_MAX ? 256 : dsc->opa;
+
+    int32_t w = dsc->dest_w;
+    int32_t h = dsc->dest_h;
+    for(int32_t y = 0; y < h; y++) {
+        int32_t x = 0;
+        for(; x <= w - 16; x += 16) {
+            /*Avoid touching the destination for fully transparent blocks.*/
+            uint32_t any = 0;
+            for(int32_t j = 0; j < 16; j++) {
+                any |= src[x + j].u32;
+            }
+            if((any >> 24) == 0) continue;
+            for(int32_t j = 0; j < 16; j++) {
+                uint32_t fg = src[x + j].u32;
+                uint32_t a = ((fg >> 24) * scale) >> 8;
+                uint32_t bg = dest[x + j].u32;
+                /*Red and blue each fit in 16 bits. Keep the unused destination byte intact.*/
+                uint32_t inv = 255 - a;
+                uint32_t rb = (fg & 0x00ff00ffu) * a + (bg & 0x00ff00ffu) * inv;
+                uint32_t g = (fg & 0x0000ff00u) * a + (bg & 0x0000ff00u) * inv;
+                uint32_t rgb = ((rb >> 8) & 0x00ff00ffu) | ((g >> 8) & 0x0000ff00u);
+                /*Keep the endpoint selects after the arithmetic so the loop can vectorize.*/
+                if(a >= LV_OPA_MAX) rgb = fg & 0x00ffffffu;
+                if(a == 0) rgb = bg;
+                dest[x + j].u32 = (bg & 0xff000000u) | rgb;
+            }
+        }
+        for(; x < w; x++) lv_color_24_24_mix(src[x].u8, dest[x].u8, (src[x].c32.alpha * scale) >> 8);
+        dest = drawbuf_next_row(dest, dsc->dest_stride);
+        src = drawbuf_next_row(src, dsc->src_stride);
+    }
+    return true;
+}
+
+#endif
+
 static void LV_ATTRIBUTE_FAST_MEM argb8888_image_blend(lv_draw_sw_blend_image_dsc_t * dsc, uint32_t dest_px_size)
 {
     int32_t w = dsc->dest_w;
@@ -1047,6 +1102,9 @@ static void LV_ATTRIBUTE_FAST_MEM argb8888_image_blend(lv_draw_sw_blend_image_ds
     if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_BLEND_NORMAL_TO_RGB888(dsc, dest_px_size)) {
+#if LV_DRAW_SW_USE_PACKED_XRGB8888
+                if(argb8888_to_xrgb8888(dsc, dest_px_size)) return;
+#endif
                 for(y = 0; y < h; y++) {
                     for(dest_x = 0, src_x = 0; src_x < w; dest_x += dest_px_size, src_x++) {
                         lv_color_24_24_mix((const uint8_t *)&src_buf_c32[src_x], &dest_buf[dest_x], src_buf_c32[src_x].alpha);
@@ -1058,6 +1116,9 @@ static void LV_ATTRIBUTE_FAST_MEM argb8888_image_blend(lv_draw_sw_blend_image_ds
         }
         else if(mask_buf == NULL && opa < LV_OPA_MAX) {
             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_BLEND_NORMAL_TO_RGB888_WITH_OPA(dsc, dest_px_size)) {
+#if LV_DRAW_SW_USE_PACKED_XRGB8888
+                if(argb8888_to_xrgb8888(dsc, dest_px_size)) return;
+#endif
                 for(y = 0; y < h; y++) {
                     for(dest_x = 0, src_x = 0; src_x < w; dest_x += dest_px_size, src_x++) {
                         lv_color_24_24_mix((const uint8_t *)&src_buf_c32[src_x], &dest_buf[dest_x], LV_OPA_MIX2(src_buf_c32[src_x].alpha, opa));
